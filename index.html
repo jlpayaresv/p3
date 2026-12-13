@@ -4,7 +4,6 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
 <title>Gestión de descargas GeoServer</title>
 
 <style>
@@ -14,88 +13,103 @@
 
 body {
     font-family: Arial, sans-serif;
-    background: #f1f4f7;
+    background: #eef2f6;
     margin: 0;
     padding: 25px 12px;
     color: #293b4d;
 }
 
 .contenedor {
-    max-width: 850px;
+    max-width: 950px;
     margin: auto;
+    padding: 28px;
     background: #f7fafc;
     border: 1px solid #d4dce4;
     border-radius: 12px;
-    padding: 25px;
+    box-shadow: 0 3px 12px rgba(0,0,0,.06);
 }
 
 h2 {
     text-align: center;
     color: #244766;
+    margin-top: 5px;
 }
 
-p {
+.descripcion {
     line-height: 1.6;
+    color: #52616e;
 }
 
 label {
     display: block;
     font-weight: bold;
-    margin: 18px 0 8px;
+    margin: 20px 0 8px;
 }
 
 select {
     width: 100%;
-    padding: 12px;
+    padding: 13px;
     border: 1px solid #b9c4ce;
     border-radius: 6px;
     background: white;
     font-size: 15px;
 }
 
-button {
-    width: 100%;
-    padding: 14px;
-    border: none;
-    border-radius: 6px;
-    background: #526d80;
-    color: white;
-    font-size: 15px;
-    font-weight: bold;
-    cursor: pointer;
-    margin-top: 15px;
-}
-
-button:disabled {
-    background: #aaa;
-    cursor: not-allowed;
-}
-
-.descargar {
-    background: #26784a;
-}
-
 .info {
-    background: #e6edf3;
+    background: #e5edf4;
     padding: 15px;
     border-radius: 6px;
-    margin-top: 20px;
+    margin-top: 22px;
     line-height: 1.8;
     font-size: 14px;
 }
 
 .estado {
-    background: #e9f3eb;
-    color: #245b36;
-    text-align: center;
-    padding: 12px;
-    border-radius: 6px;
+    padding: 13px;
     margin-top: 15px;
+    border-radius: 6px;
+    text-align: center;
+    background: #e5f2e9;
+    color: #24613b;
+    font-size: 14px;
 }
 
-.error {
-    background: #fbe9e9;
-    color: #a32b2b;
+.estado.error {
+    background: #fbe8e8;
+    color: #a32929;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    border: none;
+    border-radius: 6px;
+    margin-top: 17px;
+    font-weight: bold;
+    font-size: 15px;
+    cursor: pointer;
+    color: white;
+    background: #26784a;
+}
+
+button:disabled {
+    background: #999;
+    cursor: not-allowed;
+}
+
+button:hover:not(:disabled) {
+    opacity: .9;
+}
+
+.actualizar {
+    background: #526d80;
+}
+
+.pie {
+    text-align: center;
+    color: #687987;
+    font-size: 12px;
+    margin-top: 20px;
 }
 
 @media(max-width:600px) {
@@ -112,16 +126,17 @@ button:disabled {
 
     <h2>Gestión de descargas de información geográfica</h2>
 
-    <p>
+    <p class="descripcion">
         Consulte las áreas de trabajo y las capas geográficas
-        publicadas por los estudiantes directamente en GeoServer.
-        Seleccione la información y el formato requerido.
+        publicadas por los estudiantes en el servidor GeoServer.
+        Seleccione la información y el formato requerido
+        para realizar la descarga.
     </p>
 
     <label>1. Estudiante / Área de trabajo (Workspace)</label>
 
     <select id="workspace">
-        <option value="">Cargando estudiantes...</option>
+        <option value="">Consultando catálogo...</option>
     </select>
 
     <label>2. Capa geográfica disponible</label>
@@ -134,37 +149,51 @@ button:disabled {
 
     <select id="formato">
         <option value="KML">KML (.kml)</option>
-        <option value="GML3">GML (.gml)</option>
+        <option value="gml3">GML (.gml)</option>
         <option value="shape-zip">Shapefile (.zip)</option>
     </select>
 
     <div class="info">
         <strong>Servidor:</strong> GeoServer 2.19.1<br>
         <strong>Servicio:</strong> Web Feature Service (WFS)<br>
-        <strong>Consulta:</strong> GetCapabilities<br>
-        <strong>Descarga:</strong> GetFeature<br>
-        <strong>Actualización:</strong> Manual desde GitHub Actions
+        <strong>Versión:</strong> 1.1.0<br>
+        <strong>Consulta del catálogo:</strong> XML GetCapabilities<br>
+        <strong>Descarga:</strong> WFS GetFeature
     </div>
 
     <div id="estado" class="estado">
-        Consultando catálogo...
+        Cargando catálogo geográfico...
     </div>
 
-    <button id="descargar" class="descargar" disabled>
+    <button id="descargar" disabled>
         ↓ DESCARGAR CAPA
     </button>
 
-    <p id="actualizacion" style="text-align:center;font-size:13px">
-    </p>
+    <button id="actualizar" class="actualizar">
+        ↻ RECARGAR CATÁLOGO XML
+    </button>
+
+    <div id="resumen" class="pie"></div>
 
 </div>
 
 <script>
 
+// ======================================
+// 1. CONFIGURACIÓN
+// ======================================
+
 const GEOSERVER =
 "https://geoserver.idesinde.com:8443/geoserver";
 
-let catalogo = [];
+const ARCHIVO_XML = "./GetCapabilities.xml";
+
+let catalogo = {};
+
+let workspaceActual = "";
+let capaActual = "";
+
+// Elementos HTML
 
 const workspaceSelect =
 document.getElementById("workspace");
@@ -178,56 +207,167 @@ document.getElementById("formato");
 const botonDescargar =
 document.getElementById("descargar");
 
+const botonActualizar =
+document.getElementById("actualizar");
+
 const estado =
 document.getElementById("estado");
 
-const actualizacion =
-document.getElementById("actualizacion");
+const resumen =
+document.getElementById("resumen");
 
+
+// ======================================
+// 2. CONSULTAR ARCHIVO XML
+// ======================================
 
 async function cargarCatalogo() {
 
     try {
 
+        estado.classList.remove("error");
+
+        estado.textContent =
+        "Consultando archivo GetCapabilities.xml...";
+
+        botonDescargar.disabled = true;
+
         const respuesta = await fetch(
-            "./catalogo.json?v=" + Date.now()
+            ARCHIVO_XML + "?v=" + Date.now()
         );
 
         if (!respuesta.ok) {
-            throw new Error("No se encontró catalogo.json");
+            throw new Error(
+                "No se pudo encontrar GetCapabilities.xml. HTTP " +
+                respuesta.status
+            );
         }
 
-        const datos = await respuesta.json();
+        const textoXML = await respuesta.text();
 
-        catalogo = datos.workspaces || [];
+        const parser = new DOMParser();
+
+        const xml = parser.parseFromString(
+            textoXML,
+            "application/xml"
+        );
+
+        // Comprobar errores XML
+
+        if (xml.getElementsByTagName("parsererror").length > 0) {
+            throw new Error("El archivo XML no tiene un formato válido.");
+        }
+
+        // Comprobar excepciones de GeoServer
+
+        const excepciones = xml.getElementsByTagNameNS(
+            "*", "ExceptionText"
+        );
+
+        if (excepciones.length > 0) {
+            throw new Error(excepciones[0].textContent);
+        }
+
+        // ======================================
+        // 3. EXTRAER LAS CAPAS DEL XML
+        // ======================================
+
+        catalogo = {};
+
+        const featureTypes = xml.getElementsByTagNameNS(
+            "*", "FeatureType"
+        );
+
+        for (let i = 0; i < featureTypes.length; i++) {
+
+            const elemento = featureTypes[i];
+
+            const nombreElemento = elemento.getElementsByTagNameNS(
+                "*", "Name"
+            )[0];
+
+            const tituloElemento = elemento.getElementsByTagNameNS(
+                "*", "Title"
+            )[0];
+
+            if (!nombreElemento) continue;
+
+            const nombreCompleto =
+                nombreElemento.textContent.trim();
+
+            if (!nombreCompleto.includes(":")) continue;
+
+            const separador = nombreCompleto.indexOf(":");
+
+            const workspace =
+                nombreCompleto.substring(0, separador);
+
+            const nombreCapa =
+                nombreCompleto.substring(separador + 1);
+
+            const titulo = tituloElemento
+                ? tituloElemento.textContent.trim()
+                : nombreCapa;
+
+            if (!catalogo[workspace]) {
+                catalogo[workspace] = [];
+            }
+
+            catalogo[workspace].push({
+                nombre: nombreCapa,
+                completo: nombreCompleto,
+                titulo: titulo
+            });
+
+        }
+
+        // ======================================
+        // 4. CONSTRUIR LISTA DE WORKSPACES
+        // ======================================
 
         workspaceSelect.innerHTML =
-            '<option value="">Seleccione un estudiante</option>';
+        '<option value="">Seleccione un estudiante</option>';
 
-        catalogo.forEach((workspace, indice) => {
+        const workspaces = Object.keys(catalogo).sort(
+            (a, b) => a.localeCompare(b, "es")
+        );
+
+        workspaces.forEach(workspace => {
 
             const opcion = document.createElement("option");
 
-            opcion.value = indice;
-            opcion.textContent = workspace.name;
+            opcion.value = workspace;
+            opcion.textContent = workspace;
 
             workspaceSelect.appendChild(opcion);
 
         });
 
-        estado.textContent =
-            "Catálogo cargado correctamente. " +
-            datos.total_layers + " capas disponibles.";
+        capaSelect.innerHTML =
+        '<option value="">Seleccione una capa</option>';
 
-        actualizacion.textContent =
-            "Última actualización: " +
-            (datos.updated_at
-                ? new Date(datos.updated_at).toLocaleString("es-CO")
-                : "Pendiente de actualización");
+        capaSelect.disabled = true;
+
+        botonDescargar.disabled = true;
+
+        const totalCapas = Object.values(catalogo)
+            .reduce((total, capas) => total + capas.length, 0);
+
+        estado.textContent =
+        "Catálogo cargado correctamente.";
+
+        resumen.textContent =
+        workspaces.length + " áreas de trabajo | " +
+        totalCapas + " capas geográficas";
+
+        workspaceActual = "";
+        capaActual = "";
 
     } catch (error) {
 
-        estado.textContent = "Error: " + error.message;
+        estado.textContent =
+        "Error al consultar catálogo: " + error.message;
+
         estado.classList.add("error");
 
         console.error(error);
@@ -237,25 +377,36 @@ async function cargarCatalogo() {
 }
 
 
+// ======================================
+// 5. SELECCIONAR WORKSPACE
+// ======================================
+
 workspaceSelect.addEventListener("change", function() {
 
-    capaSelect.innerHTML =
-        '<option value="">Seleccione una capa</option>';
+    workspaceActual = this.value;
 
-    capaSelect.disabled = true;
+    capaActual = "";
+
+    capaSelect.innerHTML =
+    '<option value="">Seleccione una capa</option>';
+
     botonDescargar.disabled = true;
 
-    if (this.value === "") return;
+    if (!workspaceActual) {
+        capaSelect.disabled = true;
+        return;
+    }
 
-    const seleccionado = catalogo[this.value];
+    const capas = catalogo[workspaceActual];
 
-    seleccionado.layers.forEach((capa, indice) => {
+    capas.forEach(capa => {
 
         const opcion = document.createElement("option");
 
-        opcion.value = indice;
+        opcion.value = capa.completo;
+
         opcion.textContent =
-            capa.name + " — " + capa.title;
+        capa.nombre + " — " + capa.titulo;
 
         capaSelect.appendChild(opcion);
 
@@ -266,27 +417,33 @@ workspaceSelect.addEventListener("change", function() {
 });
 
 
+// ======================================
+// 6. SELECCIONAR CAPA
+// ======================================
+
 capaSelect.addEventListener("change", function() {
 
-    botonDescargar.disabled = (this.value === "");
+    capaActual = this.value;
+
+    botonDescargar.disabled = !capaActual;
 
 });
 
 
+// ======================================
+// 7. DESCARGAR CAPA WFS
+// ======================================
+
 botonDescargar.addEventListener("click", function() {
 
-    const workspace =
-        catalogo[workspaceSelect.value];
-
-    const capa =
-        workspace.layers[capaSelect.value];
+    if (!capaActual) return;
 
     const parametros = new URLSearchParams({
 
         service: "WFS",
         version: "1.1.0",
         request: "GetFeature",
-        typeName: capa.qualified_name,
+        typeName: capaActual,
         outputFormat: formatoSelect.value
 
     });
@@ -298,6 +455,21 @@ botonDescargar.addEventListener("click", function() {
 
 });
 
+
+// ======================================
+// 8. RECARGAR CATÁLOGO
+// ======================================
+
+botonActualizar.addEventListener("click", function() {
+
+    cargarCatalogo();
+
+});
+
+
+// ======================================
+// 9. INICIAR APLICACIÓN
+// ======================================
 
 cargarCatalogo();
 
